@@ -64,7 +64,9 @@ Then edit `~/.config/menial-web.env`:
 | `TODO_PATH` | `Todos.md` | The todo file inside the repository |
 | `TZ` | `Europe/Berlin` | Reminder times in the file are local times in this zone |
 | `DATA_DIR` | `/home/you/.local/share/menial-web` | The server's clone and push subscriptions |
-| `PORT` | `8787` | Listens on 127.0.0.1 only |
+| `PORT` | `8787` | |
+| `HOST` | `127.0.0.1` | Address to listen on; the server's VPN address when there's no proxy (see below) |
+| `COOKIE_SECURE` | `true` | `false` only for plain HTTP inside a VPN |
 | `VAPID_SUBJECT` | `mailto:you@example.com` | A contact address for push services |
 | `PASSWORD_HASH`, `SESSION_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | | From `npm run setup` |
 
@@ -91,6 +93,10 @@ Point a DNS name (e.g. `todo.example.com`) at the server and add it to your reve
 - **Uploads** up to 25 MB per file; allow request bodies up to about 110 MB.
 
 The app only works over HTTPS (the login cookie is `Secure`).
+
+### Inside a VPN, without HTTPS
+
+If the server is only reachable through a VPN you already use, you can skip the proxy: set `HOST` to the server's VPN address (e.g. `10.8.0.5`) and `COOKIE_SECURE='false'`, and open `http://10.8.0.5:8787`. Everything works except what browsers only allow over HTTPS: **no push reminders on the phone** (they still notify on the Mac) and no installing it as an app. Put HTTPS in front later and both come back.
 
 ### Updating
 

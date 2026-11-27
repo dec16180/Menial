@@ -51,8 +51,8 @@ async function main() {
 
   const here = dirname(fileURLToPath(import.meta.url))
   const app = createApp({ store, git, files, push, config, clientDir: join(here, '../client') })
-  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: config.port }, info =>
-    console.log(`Menial Web listening on http://127.0.0.1:${info.port}`),
+  const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, info =>
+    console.log(`Menial Web listening on http://${config.host}:${info.port}`),
   )
 
   // Commits anything still pending before the service stops.

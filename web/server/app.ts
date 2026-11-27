@@ -36,7 +36,7 @@ export interface AppDeps {
   git: GitLike
   files: TodoFiles
   push: PushSubscriptions
-  config: Pick<Config, 'tz' | 'passwordHash' | 'sessionSecret' | 'vapid'>
+  config: Pick<Config, 'tz' | 'passwordHash' | 'sessionSecret' | 'vapid'> & { cookieSecure?: boolean }
   /** The built client (dist/client); not served when missing. */
   clientDir?: string
 }
@@ -80,7 +80,7 @@ export function createApp({ store, git, files, push, config, clientDir }: AppDep
       return c.json({ error: 'Wrong password.' }, 401)
     }
     setCookie(c, SESSION_COOKIE, makeSession(config.sessionSecret), {
-      httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86_400,
+      httpOnly: true, secure: config.cookieSecure !== false, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86_400,
     })
     return c.body(null, 204)
   })
@@ -93,7 +93,7 @@ export function createApp({ store, git, files, push, config, clientDir }: AppDep
   app.use('/files/*', requireSession)
 
   app.post('/api/logout', c => {
-    deleteCookie(c, SESSION_COOKIE, { path: '/', secure: true })
+    deleteCookie(c, SESSION_COOKIE, { path: '/', secure: config.cookieSecure !== false })
     return c.body(null, 204)
   })
 

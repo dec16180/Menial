@@ -24,7 +24,7 @@ class FakeGit extends EventEmitter {
 let password: string
 beforeAll(async () => { password = await hashPassword('secret') })
 
-async function setup() {
+async function setup(extra: { cookieSecure?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'app-'))
   const file = join(dir, 'Todos.md')
   await writeFile(file, '# Todos\n\n- [ ] Alpha\n')
@@ -35,7 +35,7 @@ async function setup() {
   const push = new PushSubscriptions(join(dir, 'push.json'))
   const app = createApp({
     store, git, files, push,
-    config: { tz: 'Europe/Berlin', passwordHash: password, sessionSecret: 'k'.repeat(64), vapid: { publicKey: 'PUB', privateKey: 'x', subject: 'mailto:a@b' } },
+    config: { ...extra, tz: 'Europe/Berlin', passwordHash: password, sessionSecret: 'k'.repeat(64), vapid: { publicKey: 'PUB', privateKey: 'x', subject: 'mailto:a@b' } },
   })
   const login = await app.request('/api/login', { method: 'POST', body: JSON.stringify({ password: 'secret' }), headers: { 'content-type': 'application/json' } })
   const cookie = login.headers.get('set-cookie')!.split(';')[0]
@@ -59,6 +59,13 @@ describe('authentication', () => {
     const cookie = login.headers.get('set-cookie')!
     expect(cookie).toMatch(/^menial_session=/)
     for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=7776000', 'Path=/']) expect(cookie).toContain(part)
+  })
+
+  test('without HTTPS (COOKIE_SECURE=false) the cookie drops Secure', async () => {
+    const { login } = await setup({ cookieSecure: false })
+    const cookie = login.headers.get('set-cookie')!
+    expect(cookie).toContain('HttpOnly')
+    expect(cookie).not.toContain('Secure')
   })
 
   test('wrong passwords get 401, then 429', async () => {

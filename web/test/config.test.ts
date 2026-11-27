@@ -31,3 +31,9 @@ test('overrides', () => {
   const c = loadConfig({ ...full, TODO_PATH: 'notes/Todos.md', PORT: '9000', GIT_BRANCH: 'main' })
   expect(c).toMatchObject({ todoPath: 'notes/Todos.md', port: 9000, branch: 'main' })
 })
+
+test('plain HTTP inside a VPN: host and cookie security are settable', () => {
+  expect(loadConfig(full)).toMatchObject({ host: '127.0.0.1', cookieSecure: true })
+  expect(loadConfig({ ...full, HOST: '10.8.0.5', COOKIE_SECURE: 'false' })).toMatchObject({ host: '10.8.0.5', cookieSecure: false })
+  expect(() => loadConfig({ ...full, COOKIE_SECURE: 'nope' })).toThrow(/COOKIE_SECURE/)
+})

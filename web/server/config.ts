@@ -18,6 +18,10 @@ export interface Config {
   sessionSecret: string
   vapid: { publicKey: string; privateKey: string; subject: string }
   port: number
+  /** Address to listen on: 127.0.0.1 behind a proxy, or the machine's VPN address. */
+  host: string
+  /** False only for plain HTTP (e.g. inside a VPN); browsers drop Secure cookies there. */
+  cookieSecure: boolean
   driverCommand: string
 }
 
@@ -33,6 +37,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   } catch {
     throw new Error(`TZ is not a known time zone: ${env.TZ}`)
   }
+  const cookieSecure = env.COOKIE_SECURE ?? 'true'
+  if (cookieSecure !== 'true' && cookieSecure !== 'false') throw new Error('COOKIE_SECURE must be true or false')
   if (env.SESSION_SECRET!.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters')
   // The bundled driver sits next to this file in dist/server.
   const here = dirname(fileURLToPath(import.meta.url))
@@ -47,6 +53,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     sessionSecret: env.SESSION_SECRET!,
     vapid: { publicKey: env.VAPID_PUBLIC_KEY!, privateKey: env.VAPID_PRIVATE_KEY!, subject: env.VAPID_SUBJECT! },
     port: Number(env.PORT || 8787),
+    host: env.HOST || '127.0.0.1',
+    cookieSecure: cookieSecure === 'true',
     driverCommand: env.MERGE_DRIVER || `${quote(process.execPath)} ${quote(join(here, 'merge-driver.js'))} %O %A %B`,
   }
 }
