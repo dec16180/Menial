@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Christopher De Nicolo
+#
+# SPDX-License-Identifier: MIT
+
+todo.example.com {
+	encode gzip
+	request_body {
+		max_size 110MB
+	}
+	reverse_proxy 127.0.0.1:8787 {
+		# Live updates (Server-Sent Events) must not be buffered.
+		flush_interval -1
+	}
+}

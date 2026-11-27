@@ -201,7 +201,8 @@ final class GitSync: ObservableObject {
 
     private func pull(_ root: URL) async {
         guard await run(["rev-parse", "--abbrev-ref", "@{upstream}"], in: root).ok else { return }
-        let pull = await run(await identityArgs(root) + ["pull", "--rebase", "--autostash", "--quiet"], in: root)
+        let args = await identityArgs(root) + Self.mergeDriverArgs + ["pull", "--rebase", "--autostash", "--quiet"]
+        let pull = await run(args, in: root)
         if !pull.ok {
             _ = await run(["rebase", "--abort"], in: root)
             fail("git pull failed", pull)
@@ -218,6 +219,17 @@ final class GitSync: ObservableObject {
         }
         let push = await run(args, in: root)
         if push.ok { lastError = nil } else { fail("git push failed", push) }
+    }
+
+    /// Registers Menial itself as the todo-aware merge driver for this pull. git reads
+    /// drivers only from config; the repository's `.gitattributes` says which files use it.
+    static var mergeDriverArgs: [String] {
+        guard let exe = Bundle.main.executablePath else { return [] }
+        let quoted = "'" + exe.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return [
+            "-c", "merge.\(TodoMerge.driverName).name=Menial todo merge",
+            "-c", "merge.\(TodoMerge.driverName).driver=\(quoted) --merge-todos %O %A %B",
+        ]
     }
 
     /// Supplies a fallback author when git has no user.name / user.email set up.

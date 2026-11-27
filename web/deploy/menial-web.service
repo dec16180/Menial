@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Christopher De Nicolo
+#
+# SPDX-License-Identifier: MIT
+
+# systemd user service for Menial Web.
+#   cp deploy/menial-web.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now menial-web
+#   loginctl enable-linger "$USER"   # keep it running without a login session
+
+[Unit]
+Description=Menial Web
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/menial-web/web
+EnvironmentFile=%h/.config/menial-web.env
+ExecStart=/usr/bin/env node dist/server/index.js
+Restart=on-failure
+RestartSec=5
+# SIGTERM lets the server commit pending changes before it exits.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
