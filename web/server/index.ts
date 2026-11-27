@@ -25,18 +25,20 @@ async function main() {
   const todoFile = join(config.cloneDir, config.todoPath)
   const files = new TodoFiles(todoFile)
   const todoDir = posix.dirname(config.todoPath)
-  const git = new GitSync({
+  // Copies of images and files are removed only after a sync: a merge may keep the todo.
+  const store: Store = new Store(todoFile, files, (change, key) => git.record(change, key), { deferCleanup: true })
+  const git: GitSync = new GitSync({
     cloneDir: config.cloneDir,
     todoPath: config.todoPath,
     folders: () => [files.imagesFolder, files.filesFolder].map(f => posix.join(todoDir, f)),
     driverCommand: config.driverCommand,
+    // Pulls run while no edit writes the file, and the list is reloaded before the next one.
+    withFile: work => store.exclusive(work),
   })
-  const store = new Store(todoFile, files, (change, key) => git.record(change, key))
 
   await git.init(config.repoUrl, config.branch)
   if (git.status.lastError) console.error(git.status.lastError)
   await store.load()
-  git.on('pulled', () => void store.load())
   setInterval(() => void git.pull(), PULL_INTERVAL_MS)
 
   const push = new PushSubscriptions(join(config.dataDir, 'push-subscriptions.json'))

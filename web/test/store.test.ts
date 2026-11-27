@@ -216,3 +216,44 @@ test('duplicate subtasks keep their ids by state first', async () => {
   expect(subs.find(s => s.id === done)!.done).toBe(true)
   expect(subs.find(s => s.id === open)!.done).toBe(false)
 })
+
+describe('deferred cleanup (review: deleted todo kept by a merge)', () => {
+  async function deferred() {
+    const dir = await mkdtemp(join(tmpdir(), 'store-'))
+    const file = join(dir, 'Todos.md')
+    await writeFile(file, FILE)
+    const records: string[] = []
+    const store = new Store(file, new TodoFiles(file), c => records.push(c), { deferCleanup: true })
+    await store.load()
+    return { dir, file, store, records }
+  }
+
+  test('copies are removed after the next sync, not right away', async () => {
+    const { dir, store, records } = await deferred()
+    const id = store.items[0].id
+    await store.addImages(id, [{ data: Buffer.from('i'), name: 'x.png' }])
+    const [image] = store.items[0].images
+    await store.delete(id)
+    expect(existsSync(join(dir, image))).toBe(true)
+    await store.exclusive(async () => false)
+    expect(existsSync(join(dir, image))).toBe(false)
+    expect(records.at(-1)).toBe('Remove unused files')
+  })
+
+  test('a copy the merged file still uses is kept', async () => {
+    const { dir, file, store, records } = await deferred()
+    const id = store.items[0].id
+    await store.addImages(id, [{ data: Buffer.from('i'), name: 'x.png' }])
+    const [image] = store.items[0].images
+    await store.delete(id)
+    const count = records.length
+    // The pull brought the todo back (changed on the Mac), still with its image.
+    await store.exclusive(async () => {
+      await writeFile(file, `# Todos\n\n- [ ] Alpha\n\n  ![](${image})\n  notes from the Mac\n`)
+      return true
+    })
+    expect(existsSync(join(dir, image))).toBe(true)
+    expect(store.items[0].images).toEqual([image])
+    expect(records).toHaveLength(count)
+  })
+})

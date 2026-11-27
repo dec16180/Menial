@@ -26,6 +26,12 @@ export interface GitSyncOptions {
   /** Command line git runs as the merge driver, with %O %A %B. */
   driverCommand: string
   commitDelayMs?: number
+  /**
+   * Runs a step that changes the working tree (pull, reset) while nothing else
+   * writes the todo file; `work` answers whether HEAD moved. The store uses this to
+   * hold back edits until it has reloaded the pulled file.
+   */
+  withFile?: (work: () => Promise<boolean>) => Promise<void>
 }
 
 interface Result {
@@ -127,28 +133,32 @@ export class GitSync extends EventEmitter {
 
   private async commit(changes: string[]): Promise<void> {
     if (!this.status.repo) return
-    const paths = [this.opts.todoPath, ...this.opts.folders()].filter(p => existsSync(join(this.dir, p)))
-    if (paths.length) {
-      const add = await this.git(['add', '-A', '--', ...paths])
-      if (!add.ok) return this.fail('git add failed', add)
-      // Only name paths with staged changes: `git commit -- <path>` fails for a path git doesn't know.
-      const changed: string[] = []
-      for (const path of paths) {
-        const diff = await this.git(['diff', '--cached', '--name-only', '--', path])
-        if (!diff.ok) return this.fail('git diff failed', diff)
-        if (diff.out) changed.push(path)
-      }
-      if (changed.length) {
-        const args = [...(await this.identity()), 'commit', '--quiet', '-m', subject(changes)]
-        if (changes.length > 1) args.push('-m', changes.map(c => `- ${c}`).join('\n'))
-        // Committing only these paths leaves anything else that is staged alone.
-        const commit = await this.git([...args, '--', ...changed])
-        if (!commit.ok) return this.fail('git commit failed', commit)
-        this.update({ lastCommit: new Date().toISOString(), lastError: null })
-      }
-    }
+    if (!(await this.commitFiles(changes))) return
     await this.pullStep()
     await this.push()
+  }
+
+  /** Commits the todo file and its folders if they changed; false when git failed. */
+  private async commitFiles(changes: string[]): Promise<boolean> {
+    const paths = [this.opts.todoPath, ...this.opts.folders()].filter(p => existsSync(join(this.dir, p)))
+    if (!paths.length) return true
+    const add = await this.git(['add', '-A', '--', ...paths])
+    if (!add.ok) return void this.fail('git add failed', add), false
+    // Only name paths with staged changes: `git commit -- <path>` fails for a path git doesn't know.
+    const changed: string[] = []
+    for (const path of paths) {
+      const diff = await this.git(['diff', '--cached', '--name-only', '--', path])
+      if (!diff.ok) return void this.fail('git diff failed', diff), false
+      if (diff.out) changed.push(path)
+    }
+    if (!changed.length) return true
+    const args = [...(await this.identity()), 'commit', '--quiet', '-m', subject(changes)]
+    if (changes.length > 1) args.push('-m', changes.map(c => `- ${c}`).join('\n'))
+    // Committing only these paths leaves anything else that is staged alone.
+    const commit = await this.git([...args, '--', ...changed])
+    if (!commit.ok) return void this.fail('git commit failed', commit), false
+    this.update({ lastCommit: new Date().toISOString(), lastError: null })
+    return true
   }
 
   /** Adds `<todo path> merge=menial-todos` to .gitattributes if it isn't there yet. */
@@ -168,21 +178,37 @@ export class GitSync extends EventEmitter {
   private async pullStep(): Promise<void> {
     this.lastPull = Date.now()
     if (!this.status.repo || !(await this.git(['rev-parse', '--abbrev-ref', '@{upstream}'])).ok) return
-    const before = (await this.git(['rev-parse', 'HEAD'])).out
-    const pull = await this.git([...(await this.identity()), 'pull', '--rebase', '--autostash', '--quiet'])
-    if (!pull.ok) {
-      if (this.rebaseInProgress()) await this.saveConflict()
-      this.fail('git pull failed', pull)
-      await this.emitIfMoved(before)
-      return
+    let moved = false
+    const work = async () => {
+      // Edits written since the last commit go in first, so the pull starts from a
+      // clean tree and a failed merge can keep them on the conflict branch.
+      if (await this.dirty()) {
+        if (this.timer) clearTimeout(this.timer)
+        this.timer = null
+        const changes = this.pending.map(p => p.text)
+        this.pending = []
+        if (!(await this.commitFiles(changes))) return false
+      }
+      const before = (await this.git(['rev-parse', 'HEAD'])).out
+      const pull = await this.git([...(await this.identity()), 'pull', '--rebase', '--autostash', '--quiet'])
+      if (!pull.ok) {
+        if (this.rebaseInProgress()) await this.saveConflict()
+        this.fail('git pull failed', pull)
+      } else if (this.status.lastError?.startsWith('git pull failed')) {
+        this.update({ lastError: null })
+      }
+      moved = (await this.git(['rev-parse', 'HEAD'])).out !== before
+      return moved
     }
-    if (this.status.lastError?.startsWith('git pull failed')) this.update({ lastError: null })
-    await this.emitIfMoved(before)
+    if (this.opts.withFile) await this.opts.withFile(work)
+    else await work()
+    if (moved) this.emit('pulled')
   }
 
-  private async emitIfMoved(before: string): Promise<void> {
-    const after = (await this.git(['rev-parse', 'HEAD'])).out
-    if (after !== before) this.emit('pulled')
+  /** True when the todo file or its folders have changes that aren't committed. */
+  private async dirty(): Promise<boolean> {
+    const paths = [this.opts.todoPath, ...this.opts.folders()]
+    return (await this.git(['status', '--porcelain', '--', ...paths])).out !== ''
   }
 
   private rebaseInProgress(): boolean {
@@ -192,6 +218,8 @@ export class GitSync extends EventEmitter {
   /** Keeps the local commits on a branch, pushes it, and goes back to the upstream. */
   private async saveConflict(): Promise<void> {
     await this.git(['rebase', '--abort'])
+    // Changes written but not committed yet would be lost by the reset below.
+    await this.commitFiles(['Save web changes that could not be merged'])
     const branch = `menial-web/conflict-${timestamp(new Date())}`
     await this.git(['branch', branch, 'HEAD'])
     const remote = (await this.git(['remote'])).out.split('\n')[0]

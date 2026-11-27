@@ -140,3 +140,68 @@ test('the first push publishes a branch without upstream', async () => {
   await settle()
   expect(await git(repo.bare, 'log', '-1', '--format=%s', 'side')).toBe('Edit notes of “B”')
 })
+
+describe('working with the store (review: pull vs. edits)', () => {
+  test('a pull runs inside withFile and reports that the file moved', async () => {
+    const repo = await makeRepo({ 'Todos.md': vector('base') })
+    const calls: boolean[] = []
+    const sync = new GitSync({
+      cloneDir: join(repo.root, 'server'), todoPath: 'Todos.md', folders: () => [], driverCommand: DRIVER_COMMAND, commitDelayMs: 50,
+      withFile: async work => void calls.push(await work()),
+    })
+    await sync.init(repo.bare)
+    calls.length = 0
+    const mac = await repo.clone('mac')
+    await writeFile(join(mac, 'Todos.md'), vector('current'))
+    await git(mac, 'commit', '-q', '-am', 'Complete “A”')
+    await git(mac, 'push', '-q')
+    await sync.pull()
+    expect(calls).toEqual([true])
+  })
+
+  test('an edit made during a pull lands after the reload and keeps the Mac change', async () => {
+    const { TodoFiles } = await import('../server/files')
+    const { Store } = await import('../server/store')
+    const repo = await makeRepo({ 'Todos.md': vector('base') })
+    const cloneDir = join(repo.root, 'server')
+    let store!: InstanceType<typeof Store>
+    let edit: Promise<void> | null = null
+    const sync = new GitSync({
+      cloneDir, todoPath: 'Todos.md', folders: () => [], driverCommand: DRIVER_COMMAND, commitDelayMs: 50,
+      withFile: async work => void (!store ? await work() : await store.exclusive(async () => {
+        // The user adds a todo while git is working on the file.
+        edit ??= store.add('Added during the pull')
+        return work()
+      })),
+    })
+    await sync.init(repo.bare)
+    store = new Store(join(cloneDir, 'Todos.md'), new TodoFiles(join(cloneDir, 'Todos.md')), (c, k) => sync.record(c, k))
+    await store.load()
+    const mac = await repo.clone('mac')
+    await writeFile(join(mac, 'Todos.md'), vector('current'))
+    await git(mac, 'commit', '-q', '-am', 'Complete “A”')
+    await git(mac, 'push', '-q')
+    await sync.pull()
+    await edit
+    expect(store.items.find(i => i.text === 'A')?.done).toBe(true)
+    expect(store.items[0].text).toBe('Added during the pull')
+    await new Promise(r => setTimeout(r, 150))
+    await sync.flush()
+    const remote = await git(repo.bare, 'show', 'main:Todos.md')
+    expect(remote).toContain('- [ ] Added during the pull')
+    expect(remote).toContain('- [x] A')
+  })
+
+  test('uncommitted changes go onto the conflict branch, not lost by the reset', async () => {
+    const { repo, cloneDir, sync } = await setup()
+    const mac = await repo.clone('mac')
+    await writeFile(join(mac, 'Todos.md'), '  - [ ] mangled\n')
+    await git(mac, 'commit', '-q', '-am', 'Mangle')
+    await git(mac, 'push', '-q')
+    await writeFile(join(cloneDir, 'Todos.md'), vector('other')) // written, not yet committed
+    await sync.pull()
+    const branch = sync.status.conflictBranch!
+    expect(branch).toMatch(/^menial-web\/conflict-/)
+    expect(await git(repo.bare, 'show', `${branch}:Todos.md`)).toBe(vector('other').trimEnd())
+  })
+})

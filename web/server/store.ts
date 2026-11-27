@@ -36,11 +36,14 @@ export class Store extends EventEmitter {
 
   private queue: Promise<unknown> = Promise.resolve()
   private renameBursts = new Map<string, { origin: string; last: number }>()
+  /** Copies that may have become unused; removed after the next sync (see exclusive). */
+  private unused = new Set<string>()
 
   constructor(
     readonly todoFile: string,
     readonly files: TodoFiles,
     private readonly record: Record,
+    private readonly options: { deferCleanup?: boolean } = {},
   ) {
     super()
     this.fileName = basename(todoFile)
@@ -48,7 +51,26 @@ export class Store extends EventEmitter {
 
   /** Reads the file again, keeping ids of todos that are still there. */
   load(): Promise<void> {
+    return this.serial(() => this.read())
+  }
+
+  /**
+   * Runs `work` (a git pull, say) while no change writes the file. When it answers
+   * that the file changed, the list is read again before the next change applies.
+   * Then copies that no todo uses any more are removed.
+   */
+  exclusive(work: () => Promise<boolean>): Promise<void> {
     return this.serial(async () => {
+      if (await work()) await this.read()
+      if (!this.unused.size || this.loadFailed) return
+      const paths = [...this.unused]
+      this.unused.clear()
+      if (await this.files.deleteUnused(paths, this.items)) this.record('Remove unused files')
+    })
+  }
+
+  private async read(): Promise<void> {
+    {
       try {
         const text = await readFile(this.todoFile, 'utf8')
         this.items = this.carryOverIds(parse(text))
@@ -66,7 +88,7 @@ export class Store extends EventEmitter {
         }
       }
       this.emit('change')
-    })
+    }
   }
 
   // MARK: - Editing
@@ -133,7 +155,7 @@ export class Store extends EventEmitter {
       const item = this.find(id)
       this.items = this.items.filter(i => i.id !== id)
       await this.save(`Delete “${item.text}”`)
-      await this.files.deleteUnused(mediaPaths([item]), this.items)
+      await this.removeUnused(mediaPaths([item]))
     })
   }
 
@@ -143,7 +165,7 @@ export class Store extends EventEmitter {
       if (!done.length) return
       this.items = this.items.filter(i => !i.done)
       await this.save(`Clear ${done.length} done todo${done.length === 1 ? '' : 's'}`)
-      await this.files.deleteUnused(mediaPaths(done), this.items)
+      await this.removeUnused(mediaPaths(done))
     })
   }
 
@@ -208,7 +230,7 @@ export class Store extends EventEmitter {
       if (!item.images.includes(path)) return
       item.images = item.images.filter(p => p !== path)
       await this.save(`Remove image from “${item.text}”`)
-      await this.files.deleteUnused([path], this.items)
+      await this.removeUnused([path])
     })
   }
 
@@ -232,7 +254,7 @@ export class Store extends EventEmitter {
       if (!attachment) return
       item.attachments = item.attachments.filter(a => a !== attachment)
       await this.save(`Remove “${attachment.name}” from “${item.text}”`)
-      await this.files.deleteUnused([path], this.items)
+      await this.removeUnused([path])
     })
   }
 
@@ -276,6 +298,15 @@ export class Store extends EventEmitter {
       if (!sub) throw new UnknownTodo(subId)
       edit(sub)
     })
+  }
+
+  /**
+   * Removes copied images and files that no todo uses any more. With a git repository
+   * this waits for the next sync: a merge may keep the todo that used them.
+   */
+  private async removeUnused(paths: string[]): Promise<void> {
+    if (this.options.deferCleanup) paths.forEach(p => this.unused.add(p))
+    else await this.files.deleteUnused(paths, this.items)
   }
 
   /** Writes the file atomically and records the change for git. */

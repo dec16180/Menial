@@ -73,17 +73,20 @@ export class TodoFiles {
   /**
    * Removes images and files that were copied in, once no todo refers to them any
    * more. Anything outside the two folders (files linked by hand) is never touched.
+   * Returns how many files were removed.
    */
-  async deleteUnused(paths: string[], items: TodoItem[]): Promise<void> {
+  async deleteUnused(paths: string[], items: TodoItem[]): Promise<number> {
     const folders = new Set([this.imagesFolder, this.filesFolder].map(f => join(this.dir, f)))
     const stillUsed = new Set(
       items.flatMap(i => [...i.images, ...i.attachments.map(a => a.path)]).map(p => this.resolve(p)),
     )
+    let removed = 0
     for (const path of paths) {
       const absolute = this.resolve(path)
       if (!absolute || !folders.has(dirname(absolute)) || stillUsed.has(absolute)) continue
-      await unlink(absolute).catch(() => {})
+      if (await unlink(absolute).then(() => true, () => false)) removed++
     }
+    return removed
   }
 }
 
