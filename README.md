@@ -94,6 +94,16 @@ Syncing with a remote (off by default):
 
 Menial then runs `git pull --rebase --autostash` and `git push` after each commit, and pulls every 5 minutes (and at launch) to pick up changes from your other Macs. The first push publishes the current branch with `--set-upstream`. Authentication uses your normal git setup (SSH keys, or the macOS keychain credential helper); Menial never prompts for a password, so set that up in Terminal first. If a pull hits a conflict, Menial aborts the rebase and shows the error in Settings — resolve it in Terminal.
 
+### Todo-aware merging
+
+Menial rewrites the whole file on every change and moves checked-off todos to `## Done`, so git's line-based merge would report conflicts even when two Macs (or a Mac and [Menial Web](web/README.md)) changed different todos. Menial therefore registers itself as a git merge driver (`Menial --merge-todos`) on each pull and merges **todo by todo**: a todo changed on one side is taken over, the newer edit wins when both changed the same field, notes edited on both sides keep both texts, and a todo deleted on one side but changed on the other is kept.
+
+The repository opts in with a line in `.gitattributes` next to the file (Menial Web adds it automatically):
+
+```
+Todos.md merge=menial-todos
+```
+
 Settings:
 
 | Setting | Default | |
@@ -101,6 +111,10 @@ Settings:
 | Commit changes automatically | On | Only has an effect when the file is in a repository |
 | Pull and push to remote | Off | Needs a remote |
 | Launch at login | Off | |
+
+## Web app
+
+[Menial Web](web/README.md) puts the same todos in a browser and on your phone, with push notifications for reminders. It runs on your own server, keeps a clone of the todo repository and syncs through git, so Menial on the Mac keeps working alongside it. See [web/README.md](web/README.md) for setup.
 
 ## Troubleshooting
 
@@ -130,9 +144,11 @@ Sources/Menial/
   GitSync.swift               batched commits, pull/push
   ProcessRunner.swift         runs command-line tools with a timeout
   TodoItem.swift              model + Markdown parser/writer
+  TodoMerge.swift             todo-aware three-way merge (git merge driver)
   Prefs.swift                 settings keys and defaults
   ViewState.swift             @State stand-in that builds with the Command Line Tools
 build.sh                      builds Menial.app (and installs with --install)
+web/                          Menial Web: server, browser app, shared format code
 ```
 
 ## License

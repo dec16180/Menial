@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Christopher De Nicolo
+#
+# SPDX-License-Identifier: MIT
+
+version = 1
+
+# Files that can't carry a comment header: JSON, images, and Markdown test vectors
+# that must stay byte for byte what Menial reads and writes.
+[[annotations]]
+path = [
+  "web/package.json",
+  "web/package-lock.json",
+  "web/tsconfig.json",
+  "web/client/public/manifest.webmanifest",
+  "web/client/public/*.png",
+  "web/test/vectors/**",
+]
+SPDX-FileCopyrightText = "2026 Christopher De Nicolo"
+SPDX-License-Identifier = "MIT"
