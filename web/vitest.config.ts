@@ -8,7 +8,6 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    environmentMatchGlobs: [['test/client/**', 'jsdom']],
     testTimeout: 30_000,
   },
 })
