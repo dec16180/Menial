@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { doneItems, matches, openItems } from '../shared/todo'
 import type { TodoItem } from '../shared/types'
 import { api } from './api'
+import { Details } from './Details'
 import { Login } from './Login'
 import { TodoMenu } from './TodoMenu'
 import { TodoRow } from './TodoRow'
@@ -23,6 +24,7 @@ export function App() {
   const [menu, setMenu] = useState<{ item: TodoItem; x: number; y: number } | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const detailsTitle = useRef<string | null>(null)
 
   const toggleSearch = useCallback(() => {
     setSearching(s => !s)
@@ -42,6 +44,7 @@ export function App() {
   }, [])
 
   const closeMenu = useCallback(() => setMenu(null), [])
+  const closeDetails = useCallback(() => navigate(''), [])
 
   if (app.needsLogin) return <Login onDone={() => void app.connect()} />
   if (!state) {
@@ -53,7 +56,14 @@ export function App() {
   const done = doneItems(state.items).filter(i => !filtering || matches(i, query, now))
   const openCount = state.items.filter(i => !i.done).length
   const detailsId = hash.startsWith('#todo/') ? decodeURIComponent(hash.slice('#todo/'.length)) : null
-  void detailsId
+  // Ids only last until the server reloads the file; then the todo is found by its title.
+  const detailsItem = detailsId
+    ? state.items.find(i => i.id === detailsId) ??
+      (detailsTitle.current !== null
+        ? [...state.items].sort((a, b) => Number(a.done) - Number(b.done)).find(i => i.text === detailsTitle.current)
+        : undefined)
+    : undefined
+  detailsTitle.current = detailsItem?.text ?? null
 
   const add = () => {
     if (!draft.trim()) return
@@ -128,6 +138,8 @@ export function App() {
         </section>
       )}
 
+      {detailsItem && <Details key={detailsId} item={detailsItem} now={now} run={run} onClose={closeDetails} />}
+
       {menu && (
         <TodoMenu
           item={menu.item} now={now} x={menu.x} y={menu.y} onClose={closeMenu}
@@ -141,4 +153,10 @@ export function App() {
       )}
     </div>
   )
+}
+
+/** Changes the `#…` part of the URL; an empty hash goes back to the plain list. */
+export function navigate(hash: string): void {
+  history.pushState(null, '', hash || location.pathname + location.search)
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
 }
