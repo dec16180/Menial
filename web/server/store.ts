@@ -11,6 +11,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import { emptyTodo, newId, parse, reminderTag, serialize, singleLine, splitTags } from '../shared/codec'
 import type { Attachment, Priority, Subtask, TodoItem } from '../shared/types'
 import type { TodoFiles } from './files'
+import { pair, sameSubtask, sameTodo } from '../shared/merge'
 
 /** A todo or subtask id that isn't in the list (any more). */
 export class UnknownTodo extends Error {
@@ -289,21 +290,30 @@ export class Store extends EventEmitter {
     this.emit('change')
   }
 
-  /** Keeps ids stable across reloads, so open details stay attached. */
+  /**
+   * Keeps ids stable across reloads, so open details stay attached. Todos with the
+   * same title are matched to an unchanged one first, so duplicates don't swap ids
+   * when one of them moves (e.g. to Done).
+   */
   private carryOverIds(parsed: TodoItem[]): TodoItem[] {
-    const pool = [...this.items]
-    return parsed.map(item => {
-      const match = pool.findIndex(old => old.text === item.text)
-      if (match < 0) return item
-      const old = pool.splice(match, 1)[0]
-      const subPool = [...old.subtasks]
-      const subtasks = item.subtasks.map(sub => {
-        const m = subPool.findIndex(s => s.text === sub.text)
-        return m < 0 ? sub : { ...sub, id: subPool.splice(m, 1)[0].id }
+    const oldFor = invert(pair(this.items, parsed, t => t.text, sameTodo))
+    return parsed.map((item, i) => {
+      const oi = oldFor.get(i)
+      if (oi === undefined) return item
+      const old = this.items[oi]
+      const subFor = invert(pair(old.subtasks, item.subtasks, s => s.text, sameSubtask))
+      const subtasks = item.subtasks.map((sub, si) => {
+        const os = subFor.get(si)
+        return os === undefined ? sub : { ...sub, id: old.subtasks[os].id }
       })
       return { ...item, id: old.id, subtasks }
     })
   }
+
+}
+
+function invert(m: Map<number, number>): Map<number, number> {
+  return new Map([...m].map(([k, v]) => [v, k]))
 }
 
 function mediaPaths(items: TodoItem[]): string[] {

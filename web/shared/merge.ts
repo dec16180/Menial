@@ -127,7 +127,7 @@ function mergeList<T>(
  * Matches entries of `xs` to entries of `ys` with the same key: equal entries first,
  * then the rest in order. Returns index in xs → index in ys.
  */
-function pair<T>(xs: T[], ys: T[], key: (t: T) => string, same: (x: T, y: T) => boolean): Map<number, number> {
+export function pair<T>(xs: T[], ys: T[], key: (t: T) => string, same: (x: T, y: T) => boolean): Map<number, number> {
   const result = new Map<number, number>()
   const used = new Set<number>()
   const groups = new Map<string, number[]>()
@@ -151,7 +151,7 @@ function invert(m: Map<number, number>): Map<number, number> {
   return new Map([...m].map(([k, v]) => [v, k]))
 }
 
-function sameSubtask(x: Subtask, y: Subtask): boolean {
+export function sameSubtask(x: Subtask, y: Subtask): boolean {
   return x.text === y.text && x.done === y.done
 }
 
@@ -160,7 +160,7 @@ function sameAttachment(x: Attachment, y: Attachment): boolean {
 }
 
 /** Equal in everything that is written to the file. */
-function sameTodo(x: TodoItem, y: TodoItem): boolean {
+export function sameTodo(x: TodoItem, y: TodoItem): boolean {
   const list = <T>(p: T[], q: T[], eq: (a: T, b: T) => boolean) => p.length === q.length && p.every((v, i) => eq(v, q[i]))
   return x.text === y.text && x.done === y.done && x.priority === y.priority && x.reminder === y.reminder &&
     x.notes === y.notes && list(x.subtasks, y.subtasks, sameSubtask) &&

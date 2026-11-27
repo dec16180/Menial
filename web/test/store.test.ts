@@ -151,8 +151,10 @@ test('duplicate titles: each id edits its own todo, ids survive a reload', async
   await store.setPriority(second, 3)
   expect(store.items.map(i => i.priority)).toEqual([null, 3])
   await store.load()
-  expect(store.items.map(i => i.id)).toEqual([first, second])
+  // The file lists the one with priority first; each keeps its own id.
   expect(await content()).toBe('# Todos\n\n- [ ] Call mom !3\n- [ ] Call mom\n')
+  expect(store.items.find(i => i.id === second)!.priority).toBe(3)
+  expect(store.items.find(i => i.id === first)!.priority).toBeNull()
   expect(byText('Call mom')).toBeDefined()
 })
 
@@ -194,4 +196,23 @@ test('concurrent mutations are applied one after another', async () => {
   await Promise.all(['one', 'two', 'three'].map(t => store.add(t)))
   expect(store.items.slice(0, 3).map(i => i.text).sort()).toEqual(['one', 'three', 'two'])
   expect((await content()).match(/- \[ \]/g)).toHaveLength(5)
+})
+
+test('duplicate titles keep their ids when one moves to Done (review: id swap)', async () => {
+  const { store } = await setup('# Todos\n\n- [ ] Call mom\n- [ ] Call mom\n')
+  const [a, b] = store.items.map(i => i.id)
+  await store.toggle(a) // file now lists the open one (b) first, the done one (a) under ## Done
+  await store.load()
+  expect(store.items.find(i => i.id === a)!.done).toBe(true)
+  expect(store.items.find(i => i.id === b)!.done).toBe(false)
+})
+
+test('duplicate subtasks keep their ids by state first', async () => {
+  const { store, file } = await setup('# Todos\n\n- [ ] A\n  - [ ] s\n  - [x] s\n')
+  const [open, done] = store.items[0].subtasks.map(s => s.id)
+  await writeFile(file, '# Todos\n\n- [ ] A\n  - [x] s\n  - [ ] s\n')
+  await store.load()
+  const subs = store.items[0].subtasks
+  expect(subs.find(s => s.id === done)!.done).toBe(true)
+  expect(subs.find(s => s.id === open)!.done).toBe(false)
 })
