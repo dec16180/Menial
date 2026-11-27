@@ -8,6 +8,7 @@ import type { TodoItem } from '../shared/types'
 import { api } from './api'
 import { Details } from './Details'
 import { Login } from './Login'
+import { Settings } from './Settings'
 import { TodoMenu } from './TodoMenu'
 import { TodoRow } from './TodoRow'
 import { useAppState, useHash, useNow } from './useAppState'
@@ -87,7 +88,7 @@ export function App() {
         </div>
         <div className="header-buttons">
           <button type="button" className={searching ? 'icon active' : 'icon'} aria-label="Search todos" title="Search (⌘F)" onClick={toggleSearch}>🔍</button>
-          <button type="button" className="icon" aria-label="Settings" title="Settings" onClick={() => (location.hash = '#settings')}>⚙︎</button>
+          <button type="button" className="icon" aria-label="Settings" title="Settings" onClick={() => navigate('#settings')}>⚙︎</button>
         </div>
       </header>
 
@@ -138,6 +139,12 @@ export function App() {
         </section>
       )}
 
+      {hash === '#settings' && (
+        <Settings state={state} run={run} onClose={closeDetails} onLoggedOut={() => {
+          navigate('')
+          void app.connect()
+        }} />
+      )}
       {detailsItem && <Details key={detailsId} item={detailsItem} now={now} run={run} onClose={closeDetails} />}
 
       {menu && (

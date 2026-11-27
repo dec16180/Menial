@@ -430,3 +430,7 @@ button { cursor: pointer; }
   cursor: zoom-out;
 }
 .preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+.settings-title { margin: 4px 0 0; font-size: 22px; }
+.settings p { margin: 0 0 8px; }
+.settings .chip:disabled { opacity: 0.5; }
