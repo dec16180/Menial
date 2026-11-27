@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Christopher De Nicolo
+#
+# SPDX-License-Identifier: MIT
+
+node_modules/
+dist/
+*.env
