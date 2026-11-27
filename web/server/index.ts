@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: 2026 Christopher De Nicolo
+//
+// SPDX-License-Identifier: MIT
+
+// Starts Menial Web: clones the todo repository, loads the todos, and serves the app.
+
+import { mkdirSync } from 'node:fs'
+import { dirname, join, posix } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { serve } from '@hono/node-server'
+import webpush from 'web-push'
+import { createApp } from './app'
+import { loadConfig } from './config'
+import { TodoFiles } from './files'
+import { GitSync } from './git'
+import { PushSubscriptions, ReminderScheduler } from './push'
+import { Store } from './store'
+
+const PULL_INTERVAL_MS = 60_000
+
+async function main() {
+  const config = loadConfig()
+  mkdirSync(config.dataDir, { recursive: true })
+
+  const todoFile = join(config.cloneDir, config.todoPath)
+  const files = new TodoFiles(todoFile)
+  const todoDir = posix.dirname(config.todoPath)
+  const git = new GitSync({
+    cloneDir: config.cloneDir,
+    todoPath: config.todoPath,
+    folders: () => [files.imagesFolder, files.filesFolder].map(f => posix.join(todoDir, f)),
+    driverCommand: config.driverCommand,
+  })
+  const store = new Store(todoFile, files, (change, key) => git.record(change, key))
+
+  await git.init(config.repoUrl, config.branch)
+  if (git.status.lastError) console.error(git.status.lastError)
+  await store.load()
+  git.on('pulled', () => void store.load())
+  setInterval(() => void git.pull(), PULL_INTERVAL_MS)
+
+  const push = new PushSubscriptions(join(config.dataDir, 'push-subscriptions.json'))
+  webpush.setVapidDetails(config.vapid.subject, config.vapid.publicKey, config.vapid.privateKey)
+  const scheduler = new ReminderScheduler({
+    store, subs: push, tz: config.tz,
+    send: (sub, payload) => webpush.sendNotification(sub, payload, { TTL: 3600 }),
+  })
+  scheduler.start()
+
+  const here = dirname(fileURLToPath(import.meta.url))
+  const app = createApp({ store, git, files, push, config, clientDir: join(here, '../client') })
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: config.port }, info =>
+    console.log(`Menial Web listening on http://127.0.0.1:${info.port}`),
+  )
+
+  // Commits anything still pending before the service stops.
+  const shutdown = async () => {
+    scheduler.stop()
+    server.close()
+    await git.flush()
+    process.exit(0)
+  }
+  process.on('SIGTERM', () => void shutdown())
+  process.on('SIGINT', () => void shutdown())
+}
+
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : error)
+  process.exit(1)
+})
