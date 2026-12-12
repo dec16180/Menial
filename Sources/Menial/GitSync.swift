@@ -21,6 +21,10 @@ final class GitSync: ObservableObject {
     /// macOS privacy protection kept git out of the todo folder (common for
     /// cloud-storage folders, and again after the app is renamed or re-signed).
     @Published private(set) var accessDenied = false
+    /// The last commit attempt failed; cleared by the next one that works.
+    @Published private(set) var commitFailed = false
+    /// The last push failed; cleared by the next one that works.
+    @Published private(set) var pushFailed = false
 
     private var file: URL?
     private var folders: [URL] = []
@@ -148,9 +152,12 @@ final class GitSync: ObservableObject {
         }
         guard let repoRoot else {
             hasRemote = false
+            commitFailed = false
+            pushFailed = false
             return
         }
         hasRemote = await !run(["remote"], in: repoRoot).out.isEmpty
+        if !hasRemote { pushFailed = false }
         // Changes made while git was out of reach (or while the app wasn't running)
         // weren't committed; pick them up now. A no-op when nothing changed.
         if !wasFound, Prefs.gitAutoCommit {
@@ -164,13 +171,13 @@ final class GitSync: ObservableObject {
         paths += folders.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
 
         let add = await run(["add", "-A", "--"] + paths, in: root)
-        guard add.ok else { return fail("git add failed", add) }
+        guard add.ok else { return failCommit("git add failed", add) }
         // Only name paths with staged changes: `git commit -- <path>` fails for a path
         // git doesn't know, such as an images folder that is empty or not tracked yet.
         var changed: [String] = []
         for path in paths {
             let diff = await run(["diff", "--cached", "--name-only", "--", path], in: root)
-            guard diff.ok else { return fail("git diff failed", diff) }
+            guard diff.ok else { return failCommit("git diff failed", diff) }
             if !diff.out.isEmpty { changed.append(path) }
         }
         if !changed.isEmpty {
@@ -181,10 +188,11 @@ final class GitSync: ObservableObject {
             }
             // Committing only these paths leaves anything else you staged alone.
             let commit = await run(args + ["--"] + paths, in: root)
-            guard commit.ok else { return fail("git commit failed", commit) }
+            guard commit.ok else { return failCommit("git commit failed", commit) }
             lastCommit = Date()
             lastError = nil
         }
+        commitFailed = false
         if Prefs.gitSync, hasRemote {
             await pull(root)
             await push(root)
@@ -218,6 +226,7 @@ final class GitSync: ObservableObject {
             args += ["--set-upstream", String(remote), "HEAD"]
         }
         let push = await run(args, in: root)
+        pushFailed = !push.ok
         if push.ok { lastError = nil } else { fail("git push failed", push) }
     }
 
@@ -245,6 +254,11 @@ final class GitSync: ObservableObject {
         case 1: return changes[0]
         default: return "\(changes[0]) and \(changes.count - 1) more change\(changes.count == 2 ? "" : "s")"
         }
+    }
+
+    private func failCommit(_ what: String, _ result: GitResult) {
+        commitFailed = true
+        fail(what, result)
     }
 
     private func fail(_ what: String, _ result: GitResult) {

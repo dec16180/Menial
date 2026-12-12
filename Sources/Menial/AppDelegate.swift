@@ -33,10 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(togglePopover)
         statusItem = item
 
-        iconWatch = store.$items.sink { [weak self] items in
-            let allDone = !items.contains { !$0.isDone }
-            Task { @MainActor in self?.setIcon(allDone ? "checklist.checked" : "checklist") }
-        }
+        // Settings toggles land in UserDefaults; re-check so turning sync off clears a push failure.
+        let prefs = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in () }.prepend(())
+        iconWatch = Publishers.CombineLatest4(store.$items, store.git.$commitFailed, store.git.$pushFailed, prefs)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] items, commitFailed, pushFailed, _ in
+                let allDone = !items.contains { !$0.isDone }
+                let failing = (commitFailed && Prefs.gitAutoCommit) || (pushFailed && Prefs.gitSync)
+                self?.setIcon(allDone ? "checklist.checked" : "checklist", failing: failing)
+            }
     }
 
     /// Lets a pending git commit finish before the app quits (Quit button or ⌘Q).
@@ -48,10 +54,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    private func setIcon(_ symbol: String) {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Todos")
-        image?.isTemplate = true
+    /// A failing git commit or push turns the icon red until the next attempt works.
+    private func setIcon(_ symbol: String, failing: Bool) {
+        var image = NSImage(systemSymbolName: symbol, accessibilityDescription: failing ? "Todos – git sync failed" : "Todos")
+        if failing {
+            image = image?.withSymbolConfiguration(.init(paletteColors: [.systemRed]))
+            image?.isTemplate = false
+        } else {
+            image?.isTemplate = true
+        }
         statusItem?.button?.image = image
+        statusItem?.button?.toolTip = failing ? store.git.lastError : nil
     }
 
     @objc private func togglePopover() {
