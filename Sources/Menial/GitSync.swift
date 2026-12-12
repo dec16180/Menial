@@ -25,6 +25,8 @@ final class GitSync: ObservableObject {
     @Published private(set) var commitFailed = false
     /// The last push failed; cleared by the next one that works.
     @Published private(set) var pushFailed = false
+    /// The last pull failed; cleared by the next one that works.
+    @Published private(set) var pullFailed = false
 
     private var file: URL?
     private var folders: [URL] = []
@@ -154,10 +156,14 @@ final class GitSync: ObservableObject {
             hasRemote = false
             commitFailed = false
             pushFailed = false
+            pullFailed = false
             return
         }
         hasRemote = await !run(["remote"], in: repoRoot).out.isEmpty
-        if !hasRemote { pushFailed = false }
+        if !hasRemote {
+            pushFailed = false
+            pullFailed = false
+        }
         // Changes made while git was out of reach (or while the app wasn't running)
         // weren't committed; pick them up now. A no-op when nothing changed.
         if !wasFound, Prefs.gitAutoCommit {
@@ -208,9 +214,13 @@ final class GitSync: ObservableObject {
     }
 
     private func pull(_ root: URL) async {
-        guard await run(["rev-parse", "--abbrev-ref", "@{upstream}"], in: root).ok else { return }
+        guard await run(["rev-parse", "--abbrev-ref", "@{upstream}"], in: root).ok else {
+            pullFailed = false   // nothing to pull from yet
+            return
+        }
         let args = await identityArgs(root) + Self.mergeDriverArgs + ["pull", "--rebase", "--autostash", "--quiet"]
         let pull = await run(args, in: root)
+        pullFailed = !pull.ok
         if !pull.ok {
             _ = await run(["rebase", "--abort"], in: root)
             fail("git pull failed", pull)

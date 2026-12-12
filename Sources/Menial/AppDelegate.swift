@@ -33,14 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(togglePopover)
         statusItem = item
 
-        // Settings toggles land in UserDefaults; re-check so turning sync off clears a push failure.
+        // Settings toggles land in UserDefaults; re-check so turning sync off clears a sync failure.
         let prefs = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .map { _ in () }.prepend(())
-        iconWatch = Publishers.CombineLatest4(store.$items, store.git.$commitFailed, store.git.$pushFailed, prefs)
+        let git = store.git
+        let syncFailed = git.$pushFailed.combineLatest(git.$pullFailed).map { $0 || $1 }
+        iconWatch = Publishers.CombineLatest4(store.$items, git.$commitFailed, syncFailed, prefs)
             .receive(on: RunLoop.main)
-            .sink { [weak self] items, commitFailed, pushFailed, _ in
+            .sink { [weak self] items, commitFailed, syncFailed, _ in
                 let allDone = !items.contains { !$0.isDone }
-                let failing = (commitFailed && Prefs.gitAutoCommit) || (pushFailed && Prefs.gitSync)
+                let failing = (commitFailed && Prefs.gitAutoCommit) || (syncFailed && Prefs.gitSync)
                 self?.setIcon(allDone ? "checklist.checked" : "checklist", failing: failing)
             }
     }
@@ -54,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    /// A failing git commit or push turns the icon red until the next attempt works.
+    /// A failing git commit, pull or push turns the icon red until the next attempt works.
     private func setIcon(_ symbol: String, failing: Bool) {
         var image = NSImage(systemSymbolName: symbol, accessibilityDescription: failing ? "Todos – git sync failed" : "Todos")
         if failing {
