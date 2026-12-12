@@ -71,6 +71,9 @@ struct SettingsView: View {
                     if let loginError {
                         Text(loginError).font(.caption).foregroundStyle(.red)
                     }
+                    LabeledContent("Version") {
+                        Text(AppVersion.description).textSelection(.enabled)
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -207,5 +210,22 @@ enum FilePanels {
         panel.canCreateDirectories = true
         NSApp.activate(ignoringOtherApps: true)
         return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+/// The version build.sh stamps into Info.plist, e.g. "1.0 (57, ff0a984) · 12.12.2026, 14:03".
+enum AppVersion {
+    static var description: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "dev"
+        let build = info["CFBundleVersion"] as? String
+        let commit = info["MenialCommit"] as? String
+        let details = [build, commit].compactMap { $0 }.joined(separator: ", ")
+        var text = details.isEmpty ? version : "\(version) (\(details))"
+        if let stamp = info["MenialBuildDate"] as? String,
+           let date = ISO8601DateFormatter().date(from: stamp) {
+            text += " · " + date.formatted(date: .numeric, time: .shortened)
+        }
+        return text
     }
 }

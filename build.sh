@@ -25,8 +25,19 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Menial" "$APP/Contents/MacOS/Menial"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+
+# Stamp the build: commit count as build number, plus the commit and the build time.
+PLIST="$APP/Contents/Info.plist"
+BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then COMMIT="$COMMIT-dirty"; fi
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :MenialCommit string $COMMIT" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :MenialBuildDate string $BUILD_DATE" "$PLIST"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
-echo "✓ Built $APP"
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")"
+echo "✓ Built $APP — version $VERSION ($BUILD_NUMBER, $COMMIT), $BUILD_DATE"
 
 if [[ "${1:-}" == "--install" ]]; then
   pkill -x Menial 2>/dev/null || true
